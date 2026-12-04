@@ -16,8 +16,7 @@
 #include "../include/autoclicker.hpp"
 #include "../include/scaffold.hpp"
 #include "../include/movement.hpp"
-#include "../include/esp.hpp"
-#include "../include/dx_hook.hpp"
+#include "../include/dx_hook.hpp"  // includes esp.hpp internally
 
 #include <thread>
 #include <chrono>

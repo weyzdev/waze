@@ -13,10 +13,16 @@
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
 
-// ImGui headers — must be included before use (WndProcHandler declared here)
 #include <imgui.h>
 #include <imgui_impl_dx11.h>
 #include <imgui_impl_win32.h>
+
+// Explicit forward declare in case imgui_impl_win32.h was already processed
+// before dx_hook.hpp — ensures the symbol is visible at this call site
+#ifndef IMGUI_IMPL_WIN32_WNDPROC_DECLARED
+#define IMGUI_IMPL_WIN32_WNDPROC_DECLARED
+IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+#endif
 
 namespace waze::dx { inline void render_hud(); } // forward declare
 
