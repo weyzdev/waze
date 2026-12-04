@@ -40,6 +40,7 @@ jobs:
         with:
           name: waze-dll
           path: DLL\bin\Release\waze.dll
+          retention-days: 1
 
   build-loader:
     runs-on: windows-2022
@@ -47,7 +48,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup .NET Framework (msbuild)
+      - name: Add MSBuild
         uses: microsoft/setup-msbuild@v2
 
       - name: Build Loader (Release AnyCPU)
@@ -58,6 +59,7 @@ jobs:
         with:
           name: waze-loader
           path: Loader\bin\Release\Waze.exe
+          retention-days: 1
 
   package:
     runs-on: windows-2022
@@ -68,12 +70,16 @@ jobs:
         with:
           name: waze-dll
           path: dist
+          run-id: ${{ github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download Loader
         uses: actions/download-artifact@v4
         with:
           name: waze-loader
           path: dist
+          run-id: ${{ github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Zip release
         run: Compress-Archive -Path dist\* -DestinationPath waze_release.zip
