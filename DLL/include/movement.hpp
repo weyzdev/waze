@@ -242,7 +242,7 @@ namespace waze::features
             auto targets = collect(*pd);
             if (targets.empty()) return;
 
-            int max_t = std::min(tp.max_targets, static_cast<int>(targets.size()));
+            int max_t = (std::min)(tp.max_targets, static_cast<int>(targets.size()));
             double orig_x = pd->x, orig_y = pd->y, orig_z = pd->z;
 
             // Burst: for each target, spoof position → attack → restore

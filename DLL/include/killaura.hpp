@@ -115,7 +115,7 @@ namespace waze::features
             int jitter  = cfg::killaura.cps_jitter_ms;
             double base = 1000.0 / static_cast<double>(cps);
             double j    = cfg::gauss(0.0, static_cast<double>(jitter) / 2.0);
-            return static_cast<int64_t>(std::max(10.0, base + j));
+            return static_cast<int64_t>((std::max)(10.0, base + j));
         }
 
         // ── Send swing packet ─────────────────────────────────────────────

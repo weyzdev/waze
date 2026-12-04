@@ -57,7 +57,7 @@ namespace waze::features
             double base_us = 1'000'000.0 / static_cast<double>(cps);
             // Gaussian jitter (stddev = jitter_ms * 1000 / 2 µs)
             double j = cfg::gauss(0.0, static_cast<double>(jitter_ms) * 500.0);
-            return static_cast<int64_t>(std::max(10'000.0, base_us + j));
+            return static_cast<int64_t>((std::max)(10'000.0, base_us + j));
         }
 
         // Call from dedicated thread loop — spins at ~1kHz
