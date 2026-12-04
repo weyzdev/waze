@@ -35,11 +35,21 @@ jobs:
             /p:JdkIncludeWin32="$jdk\include\win32" `
             /m
 
+      - name: List output dir
+        shell: pwsh
+        run: |
+          Write-Host "=== workspace root ==="
+          Get-ChildItem "${{ github.workspace }}" | Select-Object Name
+          Write-Host "=== bin dir ==="
+          if (Test-Path "${{ github.workspace }}\bin") {
+            Get-ChildItem "${{ github.workspace }}\bin" -Recurse | Select-Object FullName
+          } else { Write-Host "bin dir not found" }
+
       - name: Upload DLL artifact
         uses: actions/upload-artifact@v4
         with:
           name: waze-dll
-          path: DLL\bin\Release\waze.dll
+          path: bin\Release\waze.dll
           retention-days: 1
 
   build-loader:
@@ -70,7 +80,6 @@ jobs:
         with:
           name: waze-dll
           path: dist
-          run-id: ${{ github.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download Loader
@@ -78,7 +87,6 @@ jobs:
         with:
           name: waze-loader
           path: dist
-          run-id: ${{ github.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Zip release
