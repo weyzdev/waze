@@ -51,7 +51,7 @@ jobs:
         uses: microsoft/setup-msbuild@v2
 
       - name: Build Loader (Release AnyCPU)
-        run: msbuild Loader\Waze.Loader.csproj /p:Configuration=Release /p:Platform=AnyCPU /m
+        run: msbuild Loader\Waze.Loader.csproj /p:Configuration=Release /p:Platform=AnyCPU /p:TargetFrameworkVersion=v4.8 /m
 
       - name: Upload Loader artifact
         uses: actions/upload-artifact@v4
