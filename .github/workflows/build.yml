@@ -8,10 +8,10 @@ on:
 jobs:
   build-dll:
     runs-on: windows-2022
-    outputs:
-      dll_path: ${{ steps.find_dll.outputs.dll_path }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Clone ImGui
         run: git clone --depth 1 https://github.com/ocornut/imgui vendor/imgui
@@ -37,27 +37,50 @@ jobs:
             /p:JdkIncludeWin32="$jdk\include\win32" `
             /m
 
-      - name: Find DLL output
-        id: find_dll
+      - name: Find and commit DLL to repo
         shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $dll = Get-ChildItem -Recurse -Filter "waze.dll" "${{ github.workspace }}" |
+                 Where-Object { $_.FullName -notmatch 'vendor' } |
                  Select-Object -First 1
-          if ($dll) {
-            Write-Host "Found DLL: $($dll.FullName)"
-            $rel = $dll.FullName.Substring("${{ github.workspace }}\".Length)
-            echo "dll_path=$rel" >> $env:GITHUB_OUTPUT
-          } else {
-            Write-Host "DLL not found — listing bin:"
-            Get-ChildItem "${{ github.workspace }}\bin" -Recurse -ErrorAction SilentlyContinue
-            exit 1
+          if (!$dll) { Write-Error "waze.dll not found"; exit 1 }
+
+          Write-Host "DLL: $($dll.FullName) ($($dll.Length) bytes)"
+
+          # Base64 encode
+          $bytes  = [System.IO.File]::ReadAllBytes($dll.FullName)
+          $b64    = [Convert]::ToBase64String($bytes)
+
+          # Check if dist/waze.dll already exists (need SHA for update)
+          $apiBase = "https://api.github.com/repos/${{ github.repository }}/contents/dist/waze.dll"
+          $headers = @{
+            Authorization = "token $env:GITHUB_TOKEN"
+            "Content-Type" = "application/json"
           }
+
+          $existing = $null
+          try {
+            $existing = Invoke-RestMethod -Uri $apiBase -Headers $headers -Method Get
+          } catch {}
+
+          $body = @{
+            message = "ci: update waze.dll [skip ci]"
+            content = $b64
+          }
+          if ($existing) { $body.sha = $existing.sha }
+
+          $json = $body | ConvertTo-Json
+          Invoke-RestMethod -Uri $apiBase -Headers $headers -Method Put -Body $json
+          Write-Host "DLL committed to dist/waze.dll"
 
       - name: Upload DLL artifact
         uses: actions/upload-artifact@v4
         with:
           name: waze-dll
-          path: ${{ steps.find_dll.outputs.dll_path }}
+          path: bin\Release\waze.dll
+          if-no-files-found: ignore
           retention-days: 1
 
   build-loader:
@@ -78,35 +101,3 @@ jobs:
           name: waze-loader
           path: Loader\bin\Release\Waze.exe
           retention-days: 1
-
-  package:
-    runs-on: windows-2022
-    needs: [build-dll, build-loader]
-    steps:
-      - name: Download DLL
-        uses: actions/download-artifact@v4
-        with:
-          name: waze-dll
-          path: dist
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Download Loader
-        uses: actions/download-artifact@v4
-        with:
-          name: waze-loader
-          path: dist
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: List dist
-        shell: pwsh
-        run: Get-ChildItem dist -Recurse
-
-      - name: Zip release
-        run: Compress-Archive -Path dist\* -DestinationPath waze_release.zip
-
-      - name: Upload release package
-        uses: actions/upload-artifact@v4
-        with:
-          name: waze-release
-          path: waze_release.zip
-          retention-days: 7
