@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- lang: MSBuild, file: waze.vcxproj, target: Windows 11 x64, MSVC 2022 -->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{B1C2D3E4-F5A6-7890-BCDE-F12345678901}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword>
+    <RootNamespace>waze</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <OutDir>$(SolutionDir)bin\$(Configuration)\</OutDir>
+    <IntDir>$(SolutionDir)obj\$(Configuration)\</IntDir>
+    <TargetName>waze</TargetName>
+  </PropertyGroup>
+
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <Optimization>MaxSpeed</Optimization>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <PreprocessorDefinitions>NDEBUG;_WINDOWS;_USRDLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>  <!-- static CRT — no VCRUNTIME dep -->
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <!--
+        Additional Include Directories:
+          1. JDK include path:  C:\Program Files\Java\jdk-21\include
+                                C:\Program Files\Java\jdk-21\include\win32
+          2. ImGui source dir:  $(SolutionDir)vendor\imgui
+          3. ImGui backends:    $(SolutionDir)vendor\imgui\backends
+          Add these under Project > Properties > C/C++ > Additional Include Directories
+      -->
+      <AdditionalIncludeDirectories>
+        include;
+        $(SolutionDir)vendor\imgui;
+        $(SolutionDir)vendor\imgui\backends;
+        C:\Program Files\Java\jdk-21\include;
+        C:\Program Files\Java\jdk-21\include\win32;
+        %(AdditionalIncludeDirectories)
+      </AdditionalIncludeDirectories>
+      <SDLCheck>false</SDLCheck>
+      <!-- String pool: strings visible in binary — combine with XOR in source -->
+      <StringPooling>true</StringPooling>
+      <!-- Suppress noisy warnings from imgui -->
+      <DisableSpecificWarnings>4996;4267;4244</DisableSpecificWarnings>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <OptimizeReferences>true</OptimizeReferences>
+      <AdditionalDependencies>
+        d3d11.lib;dxgi.lib;kernel32.lib;user32.lib;%(AdditionalDependencies)
+      </AdditionalDependencies>
+      <!-- No default lib — reduce import footprint -->
+      <IgnoreAllDefaultLibraries>false</IgnoreAllDefaultLibraries>
+    </Link>
+  </ItemDefinitionGroup>
+
+  <ItemGroup>
+    <!-- ImGui source files — copy imgui/ folder to vendor/imgui -->
+    <ClCompile Include="$(SolutionDir)vendor\imgui\imgui.cpp" />
+    <ClCompile Include="$(SolutionDir)vendor\imgui\imgui_draw.cpp" />
+    <ClCompile Include="$(SolutionDir)vendor\imgui\imgui_tables.cpp" />
+    <ClCompile Include="$(SolutionDir)vendor\imgui\imgui_widgets.cpp" />
+    <ClCompile Include="$(SolutionDir)vendor\imgui\backends\imgui_impl_dx11.cpp" />
+    <ClCompile Include="$(SolutionDir)vendor\imgui\backends\imgui_impl_win32.cpp" />
+    <!-- waze sources -->
+    <ClCompile Include="src\dllmain.cpp" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ClInclude Include="include\anti_debug.hpp" />
+    <ClInclude Include="include\autoclicker.hpp" />
+    <ClInclude Include="include\config.hpp" />
+    <ClInclude Include="include\dx_hook.hpp" />
+    <ClInclude Include="include\esp.hpp" />
+    <ClInclude Include="include\jvm_bridge.hpp" />
+    <ClInclude Include="include\killaura.hpp" />
+    <ClInclude Include="include\movement.hpp" />
+    <ClInclude Include="include\peb_hide.hpp" />
+    <ClInclude Include="include\rotation.hpp" />
+    <ClInclude Include="include\scaffold.hpp" />
+  </ItemGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

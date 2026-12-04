@@ -1,0 +1,92 @@
+name: Waze Build
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build-dll:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clone ImGui
+        run: git clone --depth 1 https://github.com/ocornut/imgui vendor/imgui
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Add MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Patch vcxproj — JDK include paths
+        shell: pwsh
+        run: |
+          $jdk = $env:JAVA_HOME
+          $vcx = "DLL\waze.vcxproj"
+          $xml = [xml](Get-Content $vcx)
+          $ns  = "http://schemas.microsoft.com/developer/msbuild/2003"
+          $nsmgr = New-Object System.Xml.XmlNamespaceManager($xml.NameTable)
+          $nsmgr.AddNamespace("ms", $ns)
+          $nodes = $xml.SelectNodes("//ms:AdditionalIncludeDirectories", $nsmgr)
+          foreach ($n in $nodes) {
+            $n.InnerText = "include;..\vendor\imgui;..\vendor\imgui\backends;$jdk\include;$jdk\include\win32;" + $n.InnerText
+          }
+          $xml.Save((Resolve-Path $vcx))
+
+      - name: Build DLL (Release x64)
+        run: msbuild DLL\waze.vcxproj /p:Configuration=Release /p:Platform=x64 /m
+
+      - name: Upload DLL artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: waze-dll
+          path: DLL\bin\Release\waze.dll
+
+  build-loader:
+    runs-on: windows-2022
+    needs: build-dll
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET Framework (msbuild)
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build Loader (Release AnyCPU)
+        run: msbuild Loader\Waze.Loader.csproj /p:Configuration=Release /p:Platform=AnyCPU /m
+
+      - name: Upload Loader artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: waze-loader
+          path: Loader\bin\Release\Waze.exe
+
+  package:
+    runs-on: windows-2022
+    needs: [build-dll, build-loader]
+    steps:
+      - name: Download DLL
+        uses: actions/download-artifact@v4
+        with:
+          name: waze-dll
+          path: dist
+
+      - name: Download Loader
+        uses: actions/download-artifact@v4
+        with:
+          name: waze-loader
+          path: dist
+
+      - name: Zip release
+        run: Compress-Archive -Path dist\* -DestinationPath waze_release.zip
+
+      - name: Upload release package
+        uses: actions/upload-artifact@v4
+        with:
+          name: waze-release
+          path: waze_release.zip
+          retention-days: 7
