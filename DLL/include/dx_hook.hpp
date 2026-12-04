@@ -13,6 +13,9 @@
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
 
+// ImGui WndProc handler — must be declared in global scope (not inside a namespace)
+extern "C" LRESULT ImGui_ImplWin32_WndProcHandler(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+
 namespace waze::dx { inline void render_hud(); } // forward declare
 
 // Minimal detour (no minhook dependency — raw byte patch)
@@ -28,7 +31,6 @@ namespace waze::dx
     inline void**      g_vt        = nullptr;   // SwapChain vftable pointer
 
     // ── WndProc subclass for ImGui input ──────────────────────────────────
-    extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
     inline LRESULT WINAPI h_WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
