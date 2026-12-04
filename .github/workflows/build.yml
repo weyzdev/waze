@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Clone ImGui
-        run: git clone --depth 1 https://github.com/ocornut/imgui DLL/vendor/imgui
+        run: git clone --depth 1 https://github.com/ocornut/imgui vendor/imgui
 
       - name: Setup JDK 21
         uses: actions/setup-java@v4

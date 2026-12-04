@@ -2,6 +2,7 @@
 // desc: Global feature toggles, sliders, RNG state shared across modules
 
 #pragma once
+#define NOMINMAX  // prevent windows.h from defining min/max macros
 #include <windows.h>
 #include <atomic>
 #include <random>
