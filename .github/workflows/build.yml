@@ -8,6 +8,8 @@ on:
 jobs:
   build-dll:
     runs-on: windows-2022
+    outputs:
+      dll_path: ${{ steps.find_dll.outputs.dll_path }}
     steps:
       - uses: actions/checkout@v4
 
@@ -35,21 +37,27 @@ jobs:
             /p:JdkIncludeWin32="$jdk\include\win32" `
             /m
 
-      - name: List output dir
+      - name: Find DLL output
+        id: find_dll
         shell: pwsh
         run: |
-          Write-Host "=== workspace root ==="
-          Get-ChildItem "${{ github.workspace }}" | Select-Object Name
-          Write-Host "=== bin dir ==="
-          if (Test-Path "${{ github.workspace }}\bin") {
-            Get-ChildItem "${{ github.workspace }}\bin" -Recurse | Select-Object FullName
-          } else { Write-Host "bin dir not found" }
+          $dll = Get-ChildItem -Recurse -Filter "waze.dll" "${{ github.workspace }}" |
+                 Select-Object -First 1
+          if ($dll) {
+            Write-Host "Found DLL: $($dll.FullName)"
+            $rel = $dll.FullName.Substring("${{ github.workspace }}\".Length)
+            echo "dll_path=$rel" >> $env:GITHUB_OUTPUT
+          } else {
+            Write-Host "DLL not found — listing bin:"
+            Get-ChildItem "${{ github.workspace }}\bin" -Recurse -ErrorAction SilentlyContinue
+            exit 1
+          }
 
       - name: Upload DLL artifact
         uses: actions/upload-artifact@v4
         with:
           name: waze-dll
-          path: bin\Release\waze.dll
+          path: ${{ steps.find_dll.outputs.dll_path }}
           retention-days: 1
 
   build-loader:
@@ -88,6 +96,10 @@ jobs:
           name: waze-loader
           path: dist
           github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: List dist
+        shell: pwsh
+        run: Get-ChildItem dist -Recurse
 
       - name: Zip release
         run: Compress-Archive -Path dist\* -DestinationPath waze_release.zip
