@@ -1,4 +1,4 @@
-// lang: C++17, file: rotation.hpp, target: Windows 11 x64, MSVC
+// lang: C++20, file: rotation.hpp, target: Windows 11 x64, MSVC
 // desc: Silent and smooth rotation — inject yaw/pitch into packets only, no visual snap
 
 #pragma once

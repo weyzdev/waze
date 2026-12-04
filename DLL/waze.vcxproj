@@ -42,7 +42,7 @@
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <PreprocessorDefinitions>NDEBUG;_WINDOWS;_USRDLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>  <!-- static CRT — no VCRUNTIME dep -->
-      <LanguageStandard>stdcpp17</LanguageStandard>
+      <LanguageStandard>stdcpp20</LanguageStandard>
       <!--
         Additional Include Directories:
           1. JDK include path:  C:\Program Files\Java\jdk-21\include
@@ -55,8 +55,8 @@
         include;
         $(SolutionDir)vendor\imgui;
         $(SolutionDir)vendor\imgui\backends;
-        C:\Program Files\Java\jdk-21\include;
-        C:\Program Files\Java\jdk-21\include\win32;
+        $(JdkInclude);
+        $(JdkIncludeWin32);
         %(AdditionalIncludeDirectories)
       </AdditionalIncludeDirectories>
       <SDLCheck>false</SDLCheck>

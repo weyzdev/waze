@@ -1,4 +1,4 @@
-// lang: C++17, file: dx_hook.hpp, target: Windows 11 x64, MSVC
+// lang: C++20, file: dx_hook.hpp, target: Windows 11 x64, MSVC
 // desc: IDXGISwapChain::Present mid-function detour + WndProc subclass
 //       HUD rendered via ImGui — INSERT to toggle, HOME = panic
 
@@ -12,6 +12,8 @@
 
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
+
+namespace waze::dx { inline void render_hud(); } // forward declare
 
 // Minimal detour (no minhook dependency — raw byte patch)
 // For production: use minhook or detours for cleaner hook management.

@@ -1,9 +1,37 @@
-// lang: C++17, file: anti_debug.hpp, target: Windows 11 x64, MSVC
+// lang: C++20, file: anti_debug.hpp, target: Windows 11 x64, MSVC
 // desc: Anti-debug and anti-VM checks — silent fail, no crash
 
 #pragma once
+#define WIN32_NO_STATUS
 #include <windows.h>
+#undef WIN32_NO_STATUS
+#include <ntstatus.h>
 #include <intrin.h>
+#include <winternl.h>
+
+// Full PEB definition — winternl.h only exposes a partial one
+typedef struct _PEB_FULL {
+    BYTE Reserved1[2];
+    BYTE BeingDebugged;
+    BYTE Reserved2[1];
+    PVOID Reserved3[2];
+    PVOID Ldr;
+    PVOID ProcessParameters;
+    PVOID Reserved4[3];
+    PVOID AtlThunkSListPtr;
+    PVOID Reserved5;
+    ULONG Reserved6;
+    PVOID Reserved7;
+    ULONG Reserved8;
+    ULONG AtlThunkSListPtr32;
+    PVOID Reserved9[45];
+    BYTE  Reserved10[96];
+    PVOID PostProcessInitRoutine;
+    BYTE  Reserved11[128];
+    PVOID Reserved12[1];
+    ULONG SessionId;
+    // NtGlobalFlag lives at 0xBC (x64)
+} PEB_FULL;
 
 // NtQueryInformationProcess typedef (not in public headers)
 typedef NTSTATUS(WINAPI* pNtQIP)(HANDLE, UINT, PVOID, ULONG, PULONG);
@@ -51,10 +79,10 @@ namespace waze::evasion
 
         // 5. Heap flags — debug heap sets flags in PEB
         {
-            PPEB peb = reinterpret_cast<PPEB>(__readgsqword(0x60));
+            PEB_FULL* peb = reinterpret_cast<PEB_FULL*>(__readgsqword(0x60));
             // NtGlobalFlag at PEB+0xBC; debug heap sets 0x70
             ULONG ntgf = *reinterpret_cast<PULONG>(
-                              reinterpret_cast<PBYTE>(peb) + 0xBC);
+                              reinterpret_cast<BYTE*>(peb) + 0xBC);
             if (ntgf & 0x70) return true;
         }
 

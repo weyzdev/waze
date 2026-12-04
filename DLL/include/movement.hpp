@@ -1,4 +1,4 @@
-// lang: C++17, file: movement.hpp, target: Windows 11 x64, MSVC
+// lang: C++20, file: movement.hpp, target: Windows 11 x64, MSVC
 // desc: Speed (bhop/speed/strafe), Fly (glide/bounce/creative), TPAura
 
 #pragma once
@@ -6,6 +6,7 @@
 #include "jvm_bridge.hpp"
 #include <chrono>
 #include <cmath>
+#include <numbers>
 #include <thread>
 
 namespace waze::features
@@ -75,7 +76,7 @@ namespace waze::features
                 double sign = ((strafe_counter / period) % 2 == 0) ? 1.0 : -1.0;
 
                 // Apply sideways boost in alternating direction
-                float yaw_rad = pd->yaw * static_cast<float>(M_PI / 180.0);
+                float yaw_rad = pd->yaw * static_cast<float>(std::numbers::pi / 180.0);
                 double side_x = std::cos(yaw_rad) * sign * 0.1 * mult;
                 double side_z = std::sin(yaw_rad) * sign * 0.1 * mult;
 

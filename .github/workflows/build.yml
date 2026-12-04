@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Clone ImGui
-        run: git clone --depth 1 https://github.com/ocornut/imgui vendor/imgui
+        run: git clone --depth 1 https://github.com/ocornut/imgui DLL/vendor/imgui
 
       - name: Setup JDK 21
         uses: actions/setup-java@v4
@@ -23,23 +23,17 @@ jobs:
       - name: Add MSBuild
         uses: microsoft/setup-msbuild@v2
 
-      - name: Patch vcxproj — JDK include paths
+      - name: Build DLL (Release x64)
         shell: pwsh
         run: |
           $jdk = $env:JAVA_HOME
-          $vcx = "DLL\waze.vcxproj"
-          $xml = [xml](Get-Content $vcx)
-          $ns  = "http://schemas.microsoft.com/developer/msbuild/2003"
-          $nsmgr = New-Object System.Xml.XmlNamespaceManager($xml.NameTable)
-          $nsmgr.AddNamespace("ms", $ns)
-          $nodes = $xml.SelectNodes("//ms:AdditionalIncludeDirectories", $nsmgr)
-          foreach ($n in $nodes) {
-            $n.InnerText = "include;..\vendor\imgui;..\vendor\imgui\backends;$jdk\include;$jdk\include\win32;" + $n.InnerText
-          }
-          $xml.Save((Resolve-Path $vcx))
-
-      - name: Build DLL (Release x64)
-        run: msbuild DLL\waze.vcxproj /p:Configuration=Release /p:Platform=x64 /m
+          msbuild DLL\waze.vcxproj `
+            /p:Configuration=Release `
+            /p:Platform=x64 `
+            /p:SolutionDir="${{ github.workspace }}\" `
+            /p:JdkInclude="$jdk\include" `
+            /p:JdkIncludeWin32="$jdk\include\win32" `
+            /m
 
       - name: Upload DLL artifact
         uses: actions/upload-artifact@v4
