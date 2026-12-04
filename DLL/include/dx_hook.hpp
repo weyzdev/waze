@@ -13,8 +13,10 @@
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
 
-// ImGui WndProc handler — must be declared in global scope (not inside a namespace)
-extern "C" LRESULT ImGui_ImplWin32_WndProcHandler(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+// ImGui headers — must be included before use (WndProcHandler declared here)
+#include <imgui.h>
+#include <imgui_impl_dx11.h>
+#include <imgui_impl_win32.h>
 
 namespace waze::dx { inline void render_hud(); } // forward declare
 

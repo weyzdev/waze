@@ -2,6 +2,9 @@
 // desc: Anti-debug and anti-VM checks — silent fail, no crash
 
 #pragma once
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #define WIN32_NO_STATUS
 #include <windows.h>
 #undef WIN32_NO_STATUS

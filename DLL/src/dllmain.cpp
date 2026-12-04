@@ -1,5 +1,11 @@
-// lang: C++17, file: dllmain.cpp, target: Windows 11 x64, MSVC
+// lang: C++20, file: dllmain.cpp, target: Windows 11 x64, MSVC
 // desc: waze.dll entry — anti-debug, PEB hide, JVM attach, hook Present, run tick loop
+
+#define NOMINMAX
+#define WIN32_NO_STATUS
+#include <windows.h>
+#undef WIN32_NO_STATUS
+#include <ntstatus.h>
 
 #include "../include/anti_debug.hpp"
 #include "../include/peb_hide.hpp"
@@ -13,7 +19,6 @@
 #include "../include/esp.hpp"
 #include "../include/dx_hook.hpp"
 
-#include <windows.h>
 #include <thread>
 #include <chrono>
 
