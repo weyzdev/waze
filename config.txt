@@ -1,0 +1,1 @@
+LOADERVERSION:1.0.0;SHOWANNOUNCEMENT:0;DLLURL:https://github.com/weyzdev/waze/releases/download/latest/waze.dll;HASH:PLACEHOLDER_REPLACE_AFTER_BUILD
