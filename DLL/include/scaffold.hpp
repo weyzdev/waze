@@ -16,6 +16,34 @@ namespace waze::features
         rot::SmoothRot  smooth_rot;
         int             tick_counter = 0;
 
+        // ── Cached JNI handles — resolved once, reused every tick ────────
+        // Resolving FindClass + GetMethodID on every tick acquires JVM-internal
+        // locks that can deadlock against the render thread. Cache them.
+        jclass     c_mc          = nullptr;
+        jclass     c_ep          = nullptr;
+        jmethodID  m_swing       = nullptr;
+        jmethodID  m_right_click = nullptr;
+        jmethodID  m_sneak       = nullptr;
+        bool       jni_resolved  = false;
+
+        void resolve_jni()
+        {
+            if (!jvm::g_env || jni_resolved) return;
+            c_mc    = jvm::safe_find_class(jvm::CLS_MINECRAFT);
+            c_ep    = jvm::safe_find_class(jvm::CLS_ENTITY_PLAYER);
+            if (c_mc) {
+                m_right_click = jvm::g_env->GetMethodID(c_mc, "rightClickMouse", "()V");
+                jvm::clear_exception();
+            }
+            if (c_ep) {
+                m_swing = jvm::g_env->GetMethodID(c_ep, "swingItem", "()V");
+                jvm::clear_exception();
+                m_sneak = jvm::g_env->GetMethodID(c_ep, "isSneaking", "()Z");
+                jvm::clear_exception();
+            }
+            jni_resolved = (c_mc && c_ep && m_right_click && m_swing);
+        }
+
         // ── Block face direction below player ─────────────────────────────
         // We want to place a block on the TOP face of the block beneath
         // the player's feet. Target position: player feet - 1 Y, face = UP (1).
@@ -44,27 +72,21 @@ namespace waze::features
         // ── Send arm swing before placement ──────────────────────────────
         void send_swing(jobject player)
         {
-            if (!jvm::g_env) return;
-            jclass pc    = jvm::g_env->FindClass(jvm::CLS_ENTITY_PLAYER);
-            if (!pc) return;
-            jmethodID sw = jvm::g_env->GetMethodID(pc, "swingItem", "()V");   // OFFSET
-            if (sw) jvm::g_env->CallVoidMethod(player, sw);
+            if (!jvm::g_env || !m_swing) return;
+            jvm::g_env->CallVoidMethod(player, m_swing);
+            jvm::clear_exception();
         }
 
         // ── Right-click (block placement) via PlayerController ────────────
         // OFFSET: rightClickMouse or sendUseItem depending on version
         void send_place(jobject player)
         {
-            if (!jvm::g_env) return;
+            if (!jvm::g_env || !m_right_click || !c_mc) return;
             jobject mc = jvm::get_static_obj(jvm::CLS_MINECRAFT, jvm::FLD_MC_INSTANCE,
                                              "Lnet/minecraft/client/Minecraft;");
             if (!mc) return;
-
-            // OFFSET: rightClickMouse is a method on Minecraft instance
-            jclass  mcc  = jvm::g_env->FindClass(jvm::CLS_MINECRAFT);
-            if (!mcc) return;
-            jmethodID rc = jvm::g_env->GetMethodID(mcc, "rightClickMouse", "()V");  // OFFSET
-            if (rc) jvm::g_env->CallVoidMethod(mc, rc);
+            jvm::g_env->CallVoidMethod(mc, m_right_click);
+            jvm::clear_exception();
         }
 
         // ── Tick — call each game tick ────────────────────────────────────
@@ -72,16 +94,20 @@ namespace waze::features
         {
             if (cfg::g_panic || !cfg::scaffold.enabled) return;
 
+            resolve_jni();
+            if (!jni_resolved) return;
+
             auto& sc = cfg::scaffold;
 
             if (sc.only_sneaking)
             {
-                // OFFSET: isSneaking() — check before proceeding
                 auto pd = jvm::get_local_player();
                 if (!pd) return;
-                jclass  ec   = jvm::g_env->FindClass(jvm::CLS_ENTITY_PLAYER);
-                jmethodID sm = ec ? jvm::g_env->GetMethodID(ec, "isSneaking", "()Z") : nullptr;  // OFFSET
-                if (sm && !jvm::g_env->CallBooleanMethod(pd->obj, sm)) return;
+                if (m_sneak && !jvm::g_env->CallBooleanMethod(pd->obj, m_sneak)) {
+                    jvm::clear_exception();
+                    return;
+                }
+                jvm::clear_exception();
             }
 
             // Placement jitter gate

@@ -10,6 +10,8 @@
 #include <string>
 #include <optional>
 #include <vector>
+#include <atomic>
+#include <mutex>
 
 typedef jint(JNICALL* pJNI_GetCreatedJavaVMs)(JavaVM**, jsize, jsize*);
 
@@ -167,6 +169,85 @@ namespace waze::jvm
         float  yaw, pitch;
         jobject obj;
     };
+
+    // ── Thread-safe player cache ──────────────────────────────────────────
+    // tick_cache() runs on the game/main thread (DllMain worker) every ~50ms.
+    // h_Present reads g_player_cache under g_cache_mtx instead of calling JNI
+    // directly — prevents deadlock when craft inventory is open and Minecraft's
+    // render thread holds JVM internal monitors.
+
+    struct CachedPlayer {
+        double  x{}, y{}, z{};
+        float   health{}, yaw{}, pitch{};
+        double  motX{}, motY{}, motZ{};
+        bool    onGround{};
+        jobject obj{};        // global ref — valid across threads
+        bool    valid{};
+    };
+
+    inline std::mutex     g_cache_mtx;
+    inline CachedPlayer   g_player_cache{};
+
+    inline void tick_cache()
+    {
+        auto pd = []() -> std::optional<PlayerData> {
+            if (!g_env) return std::nullopt;
+
+            jobject mc = get_static_obj(CLS_MINECRAFT, FLD_MC_INSTANCE,
+                                        "Lnet/minecraft/client/Minecraft;");
+            if (!mc) return std::nullopt;
+
+            jobject player = get_field_obj(mc, CLS_MINECRAFT, FLD_MC_PLAYER,
+                                           "Lnet/minecraft/entity/player/EntityPlayer;");
+            if (!player) return std::nullopt;
+
+            PlayerData p{};
+            p.obj     = player;
+            p.x       = get_field_double(player, CLS_ENTITY_PLAYER, FLD_POS_X);
+            p.y       = get_field_double(player, CLS_ENTITY_PLAYER, FLD_POS_Y);
+            p.z       = get_field_double(player, CLS_ENTITY_PLAYER, FLD_POS_Z);
+            p.health  = get_field_float (player, CLS_ENTITY_PLAYER, FLD_HEALTH);
+            p.motX    = get_field_double(player, CLS_ENTITY_PLAYER, FLD_MOTION_X);
+            p.motY    = get_field_double(player, CLS_ENTITY_PLAYER, FLD_MOTION_Y);
+            p.motZ    = get_field_double(player, CLS_ENTITY_PLAYER, FLD_MOTION_Z);
+            p.yaw     = get_field_float (player, CLS_ENTITY_PLAYER, FLD_YAW);
+            p.pitch   = get_field_float (player, CLS_ENTITY_PLAYER, FLD_PITCH);
+            {
+                jclass   c = safe_find_class(CLS_ENTITY_PLAYER);
+                jfieldID f = c ? g_env->GetFieldID(c, FLD_ON_GROUND, "Z") : nullptr;
+                if (!f) clear_exception();
+                p.onGround = (f && c) ? (g_env->GetBooleanField(player, f) != 0) : false;
+                clear_exception();
+            }
+            return p;
+        }();
+
+        std::lock_guard<std::mutex> lk(g_cache_mtx);
+        if (pd) {
+            g_player_cache.x        = pd->x;
+            g_player_cache.y        = pd->y;
+            g_player_cache.z        = pd->z;
+            g_player_cache.health   = pd->health;
+            g_player_cache.yaw      = pd->yaw;
+            g_player_cache.pitch    = pd->pitch;
+            g_player_cache.motX     = pd->motX;
+            g_player_cache.motY     = pd->motY;
+            g_player_cache.motZ     = pd->motZ;
+            g_player_cache.onGround = pd->onGround;
+            g_player_cache.obj      = pd->obj;
+            g_player_cache.valid    = true;
+        } else {
+            g_player_cache.valid = false;
+        }
+    }
+
+    // Returns a snapshot of the cached player — safe to call from any thread.
+    inline std::optional<CachedPlayer> get_cached_player()
+    {
+        std::lock_guard<std::mutex> lk(g_cache_mtx);
+        if (!g_player_cache.valid) return std::nullopt;
+        return g_player_cache;
+    }
 
     inline std::optional<PlayerData> get_local_player()
     {

@@ -99,8 +99,21 @@ namespace waze::dx
             ImGui_ImplWin32_NewFrame();
             ImGui::NewFrame();
 
-            auto pd = jvm::get_local_player();
-            if (pd) esp::render_esp(*pd);
+            // Use cached player — never call JNI directly from the render thread.
+            // tick_cache() on the worker thread refreshes this every ~50ms.
+            auto cached = jvm::get_cached_player();
+            if (cached)
+            {
+                // Reconstruct a PlayerData view from cache for esp::render_esp.
+                jvm::PlayerData pd{};
+                pd.x       = cached->x;   pd.y    = cached->y;   pd.z    = cached->z;
+                pd.health  = cached->health;
+                pd.motX    = cached->motX; pd.motY = cached->motY; pd.motZ = cached->motZ;
+                pd.onGround = cached->onGround;
+                pd.yaw     = cached->yaw;  pd.pitch = cached->pitch;
+                pd.obj     = cached->obj;
+                esp::render_esp(pd);
+            }
             if (cfg::g_hud_open) render_hud();
 
             ImGui::Render();
