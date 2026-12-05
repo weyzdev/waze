@@ -1,5 +1,5 @@
 // lang: C++20, file: dllmain.cpp, target: Windows 11 x64, MSVC
-// desc: waze.dll entry — anti-debug, PEB hide, JVM attach, hook Present, run tick loop
+// desc: waze.dll entry — anti-debug, PEB hide, JVM attach, hook Present, tick loop
 
 #define NOMINMAX
 #define WIN32_NO_STATUS
@@ -16,7 +16,7 @@
 #include "../include/autoclicker.hpp"
 #include "../include/scaffold.hpp"
 #include "../include/movement.hpp"
-#include "../include/dx_hook.hpp"  // includes esp.hpp internally
+#include "../include/dx_hook.hpp"
 
 #include <thread>
 #include <chrono>
@@ -24,26 +24,25 @@
 using namespace waze;
 
 // ── Tick thread ───────────────────────────────────────────────────────────
-// Runs all game-logic modules at ~20 ticks/sec (50ms) matching Minecraft's
-// server tick rate. AutoClicker runs at higher rate in its own thread.
 static void tick_loop()
 {
     using namespace std::chrono;
     using namespace std::this_thread;
 
-    // Wait for JVM to be ready (up to 10 seconds)
-    int jvm_wait = 0;
-    while (!jvm::init() && jvm_wait++ < 100)
-        sleep_for(milliseconds(100));
+    // Give CraftRise time to fully initialize before we start hooking
+    sleep_for(milliseconds(2000));
 
-    // Hook DirectX Present for HUD + ESP
-    if (!dx::hook_present()) {
-        // DX hook failed — ESP/HUD won't render, combat features still work
-    }
+    // Hook IDXGIFactory::CreateSwapChain — patches in-place, no dummy device
+    // CraftRise will call CreateSwapChain during renderer init and we intercept it
+    dx::hook_present();
+
+    // Wait for JVM (up to 15 seconds)
+    int jvm_wait = 0;
+    while (!jvm::init() && jvm_wait++ < 150)
+        sleep_for(milliseconds(100));
 
     while (true)
     {
-        // Panic: disable everything, restore hooks, exit thread
         if (cfg::g_panic)
         {
             dx::unhook_present();
@@ -53,17 +52,12 @@ static void tick_loop()
 
         auto tick_start = steady_clock::now();
 
-        // ── Feature ticks ─────────────────────────────────────────────
         features::g_killaura.tick();
         features::g_scaffold.tick();
         features::g_speed.tick();
         features::g_fly.tick();
         features::g_tpaura.tick();
 
-        // LCMacro ticks at 1kHz in autoclicker thread — not here
-        // TPAura has its own burst timing internally
-
-        // ── Drift to 50ms (20 TPS) ────────────────────────────────────
         auto elapsed = duration_cast<milliseconds>(steady_clock::now() - tick_start);
         auto remain  = milliseconds(50) - elapsed;
         if (remain.count() > 0)
@@ -72,17 +66,18 @@ static void tick_loop()
 }
 
 // ── AutoClicker thread ────────────────────────────────────────────────────
-// Runs at ~1kHz — finer click timing than game tick allows.
 static void autoclicker_loop()
 {
     using namespace std::chrono;
     using namespace std::this_thread;
 
+    sleep_for(milliseconds(2500)); // wait for init
+
     while (!cfg::g_panic)
     {
         features::g_autoclicker.tick();
         features::g_lcmacro.tick();
-        sleep_for(microseconds(1000));  // 1ms
+        sleep_for(microseconds(1000));
     }
 }
 
@@ -93,15 +88,11 @@ BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID)
     {
         DisableThreadLibraryCalls(hInst);
 
-        // 1. Anti-debug — silent exit if analysis env detected
         if (evasion::debugger_present())
-            return TRUE;  // load succeeds but nothing runs
+            return TRUE;
 
-        // 2. Hide ourselves from PEB Ldr module list
-        //    (call after all imports are resolved — DllMain is safe here)
         evasion::hide_from_peb();
 
-        // 3. Spin up threads
         std::thread(tick_loop).detach();
         std::thread(autoclicker_loop).detach();
     }
