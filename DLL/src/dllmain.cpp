@@ -2,6 +2,9 @@
 // desc: DLL entry — initialises JVM bridge, ticks player cache every 50ms.
 //       Player cache keeps JNI calls off the D3D render thread to prevent
 //       deadlocks when Minecraft's inventory/craft UI is open.
+//
+// NOTE: std::thread is NOT used in DllMain — loader lock makes it unsafe
+//       under manual-map injection. CreateThread is used instead.
 
 #define NOMINMAX
 #define WIN32_NO_STATUS
@@ -9,33 +12,44 @@
 #undef WIN32_NO_STATUS
 
 #include "../include/jvm_bridge.hpp"
+#include "../include/config.hpp"
+#include "../include/anti_debug.hpp"
+#include "../include/peb_hide.hpp"
+#include "../include/dx_hook.hpp"
 
-#include <thread>
 #include <chrono>
-#include <atomic>
 
-static std::atomic<bool> g_panic{ false };
-
-static void main_thread()
+static DWORD WINAPI main_thread(LPVOID)
 {
-    using namespace std::chrono_literals;
+    // Anti-debug gate — silent exit if analyst environment detected
+    if (waze::evasion::debugger_present())
+        return 0;
 
-    // Wait for JVM to be ready (Minecraft may not have loaded jvm.dll yet).
-    while (!g_panic)
+    // Wait for JVM (Minecraft loads jvm.dll after process init)
+    while (!cfg::g_panic)
     {
         if (waze::jvm::init()) break;
-        std::this_thread::sleep_for(500ms);
+        Sleep(500);
     }
 
-    // Tick player cache at ~20Hz. All JNI reads live here — the render thread
-    // (h_Present) reads only the cached snapshot, never touches JNI directly.
-    while (!g_panic)
+    // Hook D3D Present via CreateSwapChain intercept
+    waze::dx::hook_present();
+
+    // Hide from PEB module list (after all imports resolved)
+    waze::evasion::hide_from_peb();
+
+    // Main loop — tick player cache at ~20Hz.
+    // All JNI reads live here; render thread reads only the cached snapshot.
+    while (!cfg::g_panic)
     {
         waze::jvm::tick_cache();
-        std::this_thread::sleep_for(50ms);
+        Sleep(50);
     }
 
+    // Cleanup
+    waze::dx::unhook_present();
     waze::jvm::detach();
+    return 0;
 }
 
 BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID)
@@ -43,10 +57,12 @@ BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID)
     if (reason == DLL_PROCESS_ATTACH)
     {
         DisableThreadLibraryCalls(hInst);
-        std::thread(main_thread).detach();
+        // CreateThread is loader-lock safe (unlike std::thread under manual map)
+        HANDLE h = CreateThread(nullptr, 0, main_thread, nullptr, 0, nullptr);
+        if (h) CloseHandle(h);
     }
     if (reason == DLL_PROCESS_DETACH)
-        g_panic = true;
+        cfg::g_panic = true;
 
     return TRUE;
 }

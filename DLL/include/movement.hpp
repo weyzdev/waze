@@ -179,29 +179,36 @@ namespace waze::features
                                                "Lnet/minecraft/world/World;");
             if (!world) return out;
 
-            jclass  wc   = jvm::g_env->FindClass(jvm::CLS_WORLD);
+            jclass   wc  = jvm::safe_find_class(jvm::CLS_WORLD);
             jfieldID lf  = wc ? jvm::g_env->GetFieldID(wc, jvm::FLD_ENTITY_LIST,
                                                         "Ljava/util/List;") : nullptr;
-            if (!lf) return out;
+            if (!lf) { jvm::clear_exception(); return out; }
 
             jobject list = jvm::g_env->GetObjectField(world, lf);
+            jvm::clear_exception();
             if (!list) return out;
 
-            jclass  lc   = jvm::g_env->FindClass("java/util/List");
-            jmethodID sz = jvm::g_env->GetMethodID(lc, "size", "()I");
-            jmethodID gt = jvm::g_env->GetMethodID(lc, "get",  "(I)Ljava/lang/Object;");
+            jclass    lc  = jvm::safe_find_class("java/util/List");
+            jmethodID sz  = lc ? jvm::g_env->GetMethodID(lc, "size", "()I")                    : nullptr;
+            jmethodID gt  = lc ? jvm::g_env->GetMethodID(lc, "get",  "(I)Ljava/lang/Object;")  : nullptr;
+            jvm::clear_exception();
             if (!sz || !gt) return out;
 
+            jclass epc = jvm::safe_find_class(jvm::CLS_ENTITY_PLAYER);
+            if (!epc) return out;
+
             jint n = jvm::g_env->CallIntMethod(list, sz);
+            jvm::clear_exception();
             const float range = cfg::killaura.range;
 
             for (jint i = 0; i < n; i++)
             {
                 jobject ent = jvm::g_env->CallObjectMethod(list, gt, i);
+                jvm::clear_exception();
                 if (!ent) continue;
 
-                jclass  epc    = jvm::g_env->FindClass(jvm::CLS_ENTITY_PLAYER);
-                bool is_player = epc && jvm::g_env->IsInstanceOf(ent, epc);
+                bool is_player = jvm::g_env->IsInstanceOf(ent, epc);
+                jvm::clear_exception();
                 if (!is_player) continue;
 
                 double ex = jvm::get_field_double(ent, jvm::CLS_ENTITY_PLAYER, jvm::FLD_POS_X);
@@ -258,18 +265,19 @@ namespace waze::features
                                                  "Lnet/minecraft/client/Minecraft;");
                 if (mc)
                 {
-                    jobject pc = jvm::get_field_obj(mc, jvm::CLS_MINECRAFT,
+                    jobject ctrl_obj = jvm::get_field_obj(mc, jvm::CLS_MINECRAFT,
                                                     "playerController",
                                                     "Lnet/minecraft/client/multiplayer/PlayerControllerMP;");
-                    if (pc)
+                    if (ctrl_obj)
                     {
-                        jclass  pcc  = jvm::g_env->FindClass(
+                        jclass    pcc = jvm::safe_find_class(
                                            "net/minecraft/client/multiplayer/PlayerControllerMP");
                         jmethodID atk = pcc ? jvm::g_env->GetMethodID(pcc, "attackEntity",
                             "(Lnet/minecraft/entity/player/EntityPlayer;"
                             "Lnet/minecraft/entity/Entity;)V") : nullptr;
-                        if (atk)
-                            jvm::g_env->CallVoidMethod(pc, atk, pd->obj, t.obj);
+                        jvm::clear_exception();
+                        if (atk) jvm::g_env->CallVoidMethod(ctrl_obj, atk, pd->obj, t.obj);
+                        jvm::clear_exception();
                     }
                 }
 

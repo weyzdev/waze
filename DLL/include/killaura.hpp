@@ -21,6 +21,33 @@ namespace waze::features
         tp_t            last_attack;
         bool            initialized = false;
 
+        // ── Cached JNI handles ────────────────────────────────────────────
+        jclass     c_ep          = nullptr;
+        jclass     c_pctrl       = nullptr;
+        jmethodID  m_swing       = nullptr;
+        jmethodID  m_attack      = nullptr;
+        bool       jni_resolved  = false;
+
+        void resolve_jni()
+        {
+            if (!jvm::g_env || jni_resolved) return;
+            c_ep    = jvm::safe_find_class(jvm::CLS_ENTITY_PLAYER);
+            c_pctrl = jvm::safe_find_class(
+                          "net/minecraft/client/multiplayer/PlayerControllerMP");
+            if (c_ep) {
+                m_swing = jvm::g_env->GetMethodID(c_ep, "swingItem", "()V");
+                jvm::clear_exception();
+            }
+            if (c_pctrl) {
+                // No space before 'L' — JNI descriptor must be exact
+                m_attack = jvm::g_env->GetMethodID(c_pctrl, "attackEntity",
+                    "(Lnet/minecraft/entity/player/EntityPlayer;"
+                    "Lnet/minecraft/entity/Entity;)V");
+                jvm::clear_exception();
+            }
+            jni_resolved = (c_ep && c_pctrl && m_swing && m_attack);
+        }
+
         // ── Entity struct pulled from JVM entity list ─────────────────────
         struct Entity {
             jobject obj;
@@ -45,31 +72,37 @@ namespace waze::features
                                                "Lnet/minecraft/world/World;");
             if (!world) return out;
 
-            // loadedEntityList is a List<Entity>
-            jclass  wc   = jvm::g_env->FindClass(jvm::CLS_WORLD);
+            jclass   wc  = jvm::safe_find_class(jvm::CLS_WORLD);
             jfieldID lf  = wc ? jvm::g_env->GetFieldID(wc, jvm::FLD_ENTITY_LIST,
                                                         "Ljava/util/List;") : nullptr;
-            if (!lf) return out;
+            if (!lf) { jvm::clear_exception(); return out; }
 
             jobject list = jvm::g_env->GetObjectField(world, lf);
+            jvm::clear_exception();
             if (!list) return out;
 
-            jclass  listcls  = jvm::g_env->FindClass("java/util/List");
-            jmethodID sizeMid = jvm::g_env->GetMethodID(listcls, "size", "()I");
-            jmethodID getMid  = jvm::g_env->GetMethodID(listcls, "get",  "(I)Ljava/lang/Object;");
+            jclass    listcls = jvm::safe_find_class("java/util/List");
+            jmethodID sizeMid = listcls ? jvm::g_env->GetMethodID(listcls, "size", "()I")                   : nullptr;
+            jmethodID getMid  = listcls ? jvm::g_env->GetMethodID(listcls, "get",  "(I)Ljava/lang/Object;") : nullptr;
+            jvm::clear_exception();
             if (!sizeMid || !getMid) return out;
 
+            // Cache entity player class outside the loop
+            jclass epc = jvm::safe_find_class(jvm::CLS_ENTITY_PLAYER);
+            if (!epc) return out;
+
             jint count = jvm::g_env->CallIntMethod(list, sizeMid);
+            jvm::clear_exception();
             const float range = cfg::killaura.range;
 
             for (jint i = 0; i < count; i++)
             {
                 jobject ent = jvm::g_env->CallObjectMethod(list, getMid, i);
+                jvm::clear_exception();
                 if (!ent) continue;
 
-                // Check if EntityPlayer (skip self by distance > 0)
-                jclass epc = jvm::g_env->FindClass(jvm::CLS_ENTITY_PLAYER);
-                bool is_pl = (epc && jvm::g_env->IsInstanceOf(ent, epc));
+                bool is_pl = jvm::g_env->IsInstanceOf(ent, epc);
+                jvm::clear_exception();
 
                 Entity e;
                 e.obj       = ent;
@@ -119,51 +152,38 @@ namespace waze::features
         }
 
         // ── Send swing packet ─────────────────────────────────────────────
-        // OFFSET — method name: sendQueue or sendPacket depending on version
-        // sig: (Lnet/minecraft/network/Packet;)V
         void send_swing(jobject player)
         {
-            if (!jvm::g_env || !cfg::killaura.swing_anim) return;
-            jclass  pc   = jvm::g_env->FindClass(jvm::CLS_ENTITY_PLAYER);
-            if (!pc) return;
-            // swingItem() triggers arm animation + sends C0APacketAnimation
-            jmethodID sw = jvm::g_env->GetMethodID(pc, "swingItem", "()V");   // OFFSET
-            if (sw) jvm::g_env->CallVoidMethod(player, sw);
+            if (!jvm::g_env || !cfg::killaura.swing_anim || !m_swing) return;
+            jvm::g_env->CallVoidMethod(player, m_swing);
+            jvm::clear_exception();
         }
 
         // ── Attack entity ─────────────────────────────────────────────────
         // Calls PlayerController.attackEntity(player, target)
-        // OFFSET — PlayerController class name obfuscated per build
         void attack_entity(jobject player, jobject target)
         {
-            if (!jvm::g_env) return;
+            if (!jvm::g_env || !m_attack) return;
 
             jobject mc = jvm::get_static_obj(jvm::CLS_MINECRAFT, jvm::FLD_MC_INSTANCE,
                                              "Lnet/minecraft/client/Minecraft;");
             if (!mc) return;
 
-            // OFFSET: playerController field name
             jobject pc = jvm::get_field_obj(mc, jvm::CLS_MINECRAFT,
-                                            "playerController",   // OFFSET
+                                            "playerController",
                                             "Lnet/minecraft/client/multiplayer/PlayerControllerMP;");
             if (!pc) return;
 
-            jclass  pcc  = jvm::g_env->FindClass(
-                               "net/minecraft/client/multiplayer/PlayerControllerMP");  // OFFSET
-            if (!pcc) return;
-
-            // attackEntity(EntityPlayer attacker, Entity target)
-            jmethodID atk = jvm::g_env->GetMethodID(pcc, "attackEntity",   // OFFSET
-                "( Lnet/minecraft/entity/player/EntityPlayer;"
-                "Lnet/minecraft/entity/Entity;)V");
-            if (atk)
-                jvm::g_env->CallVoidMethod(pc, atk, player, target);
+            jvm::g_env->CallVoidMethod(pc, m_attack, player, target);
+            jvm::clear_exception();
         }
 
         // ── Tick — call each game tick ────────────────────────────────────
         void tick()
         {
             if (cfg::g_panic || !cfg::killaura.enabled) return;
+
+            resolve_jni();
 
             auto now     = clock_t::now();
             int64_t diff = std::chrono::duration_cast<ms_t>(now - last_attack).count();

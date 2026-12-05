@@ -101,28 +101,35 @@ namespace waze::esp
                                            "Lnet/minecraft/world/World;");
         if (!world) return out;
 
-        jclass  wc   = jvm::g_env->FindClass(jvm::CLS_WORLD);
+        jclass  wc   = jvm::safe_find_class(jvm::CLS_WORLD);
         jfieldID lf  = wc ? jvm::g_env->GetFieldID(wc, jvm::FLD_ENTITY_LIST,
                                                     "Ljava/util/List;") : nullptr;
-        if (!lf) return out;
+        if (!lf) { jvm::clear_exception(); return out; }
 
         jobject list = jvm::g_env->GetObjectField(world, lf);
+        jvm::clear_exception();
         if (!list) return out;
 
-        jclass  lc   = jvm::g_env->FindClass("java/util/List");
-        jmethodID sz = jvm::g_env->GetMethodID(lc, "size", "()I");
-        jmethodID gt = jvm::g_env->GetMethodID(lc, "get",  "(I)Ljava/lang/Object;");
+        // Cache class and method handles outside the loop
+        jclass    lc  = jvm::safe_find_class("java/util/List");
+        jmethodID sz  = lc ? jvm::g_env->GetMethodID(lc, "size", "()I")          : nullptr;
+        jmethodID gt  = lc ? jvm::g_env->GetMethodID(lc, "get",  "(I)Ljava/lang/Object;") : nullptr;
+        jvm::clear_exception();
         if (!sz || !gt) return out;
 
+        jclass epc = jvm::safe_find_class(jvm::CLS_ENTITY_PLAYER);
+        if (!epc) return out;
+
         jint n = jvm::g_env->CallIntMethod(list, sz);
+        jvm::clear_exception();
 
         for (jint i = 0; i < n; i++)
         {
             jobject ent = jvm::g_env->CallObjectMethod(list, gt, i);
+            jvm::clear_exception();
             if (!ent) continue;
 
-            jclass epc     = jvm::g_env->FindClass(jvm::CLS_ENTITY_PLAYER);
-            if (!epc || !jvm::g_env->IsInstanceOf(ent, epc)) continue;
+            if (!jvm::g_env->IsInstanceOf(ent, epc)) { jvm::clear_exception(); continue; }
 
             EntRender er;
             er.x      = static_cast<float>(jvm::get_field_double(ent, jvm::CLS_ENTITY_PLAYER, jvm::FLD_POS_X));
