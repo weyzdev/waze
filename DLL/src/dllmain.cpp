@@ -6,13 +6,9 @@
 // NOTE: std::thread is NOT used in DllMain — loader lock makes it unsafe
 //       under manual-map injection. CreateThread is used instead.
 
-#define NOMINMAX
-#define WIN32_NO_STATUS
-#include <windows.h>
-#undef WIN32_NO_STATUS
-
-#include "../include/jvm_bridge.hpp"
+// config.hpp must come first — it defines NOMINMAX before windows.h
 #include "../include/config.hpp"
+#include "../include/jvm_bridge.hpp"
 #include "../include/anti_debug.hpp"
 #include "../include/peb_hide.hpp"
 #include "../include/dx_hook.hpp"
