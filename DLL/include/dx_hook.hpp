@@ -1,8 +1,7 @@
 // lang: C++20, file: dx_hook.hpp, target: Windows 11 x64, MSVC
-// desc: IDXGISwapChain::Present hook — NO dummy device.
-//       Scans IDXGISwapChain vftable from dxgi.dll exports to find Present ptr,
-//       then patches in-place. Avoids creating a second D3D device that conflicts
-//       with CraftRise's existing render context.
+// desc: Present hook via CreateSwapChain intercept — catches CraftRise's own
+//       SwapChain pointer at creation time, patches vftable[8] on that instance.
+//       No dummy device created. Zero GPU conflict.
 
 #pragma once
 #include "config.hpp"
@@ -11,7 +10,6 @@
 #include <d3d11.h>
 #include <dxgi.h>
 #include <windows.h>
-#include <psapi.h>
 
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
@@ -29,28 +27,24 @@ namespace waze::dx { inline void render_hud(); }
 
 namespace waze::dx
 {
-    using fn_Present = HRESULT(WINAPI*)(IDXGISwapChain*, UINT, UINT);
+    using fn_Present         = HRESULT(WINAPI*)(IDXGISwapChain*, UINT, UINT);
+    using fn_CreateSwapChain = HRESULT(WINAPI*)(IDXGIFactory*, IUnknown*,
+                                                DXGI_SWAP_CHAIN_DESC*, IDXGISwapChain**);
 
-    inline fn_Present  o_Present  = nullptr;
-    inline WNDPROC     o_WndProc  = nullptr;
-    inline void**      g_vt       = nullptr;
-    inline bool        g_hooked   = false;
+    inline fn_Present         o_Present         = nullptr;
+    inline fn_CreateSwapChain o_CreateSwapChain = nullptr;
+    inline WNDPROC            o_WndProc         = nullptr;
+    inline void**             g_sc_vt           = nullptr; // SwapChain vftable
+    inline void**             g_fac_vt          = nullptr; // Factory vftable
+    inline bool               g_present_hooked  = false;
 
-    // ── Find process HWND ─────────────────────────────────────────────────
-    struct HwndSearch { DWORD pid; HWND result; };
-    inline BOOL CALLBACK enum_wnd(HWND hwnd, LPARAM lp)
+    // ── Patch helper ──────────────────────────────────────────────────────
+    inline void vt_patch(void** vt, int slot, void* fn)
     {
-        auto* s = reinterpret_cast<HwndSearch*>(lp);
-        DWORD pid = 0;
-        GetWindowThreadProcessId(hwnd, &pid);
-        if (pid == s->pid && IsWindowVisible(hwnd)) { s->result = hwnd; return FALSE; }
-        return TRUE;
-    }
-    inline HWND find_hwnd()
-    {
-        HwndSearch s{ GetCurrentProcessId(), nullptr };
-        EnumWindows(enum_wnd, reinterpret_cast<LPARAM>(&s));
-        return s.result;
+        DWORD op;
+        VirtualProtect(&vt[slot], sizeof(void*), PAGE_EXECUTE_READWRITE, &op);
+        vt[slot] = fn;
+        VirtualProtect(&vt[slot], sizeof(void*), op, &op);
     }
 
     // ── WndProc ───────────────────────────────────────────────────────────
@@ -70,7 +64,7 @@ namespace waze::dx
         {
             ID3D11Device* dev = nullptr;
             if (SUCCEEDED(swap->GetDevice(__uuidof(ID3D11Device),
-                                          reinterpret_cast<void**>(&dev))) && dev)
+                          reinterpret_cast<void**>(&dev))) && dev)
             {
                 dev->GetImmediateContext(&esp::g_ctx);
                 esp::g_device = dev;
@@ -81,7 +75,7 @@ namespace waze::dx
 
                 ID3D11Texture2D* back = nullptr;
                 if (SUCCEEDED(swap->GetBuffer(0, __uuidof(ID3D11Texture2D),
-                                              reinterpret_cast<void**>(&back))) && back)
+                              reinterpret_cast<void**>(&back))) && back)
                 {
                     dev->CreateRenderTargetView(back, nullptr, &esp::g_rtv);
                     back->Release();
@@ -116,75 +110,54 @@ namespace waze::dx
         return o_Present(swap, sync, flags);
     }
 
-    // ── Hook via IDXGIFactory / CreateSwapChain vftable scan ──────────────
-    // Strategy: create a minimal IDXGIFactory, call CreateSwapChain on a
-    // *software* rasterizer device (D3D_DRIVER_TYPE_NULL — no GPU resource
-    // conflict), grab SwapChain vftable[8], release everything immediately.
-    // The null-driver device never touches CraftRise's GPU state.
+    // ── Hooked CreateSwapChain ────────────────────────────────────────────
+    // Called once by CraftRise at startup. We intercept it, let it complete,
+    // then patch Present on the real SwapChain vftable.
+    inline HRESULT WINAPI h_CreateSwapChain(IDXGIFactory* fac, IUnknown* dev,
+                                             DXGI_SWAP_CHAIN_DESC* desc,
+                                             IDXGISwapChain** ppSwap)
+    {
+        HRESULT hr = o_CreateSwapChain(fac, dev, desc, ppSwap);
+
+        if (SUCCEEDED(hr) && ppSwap && *ppSwap && !g_present_hooked)
+        {
+            // Patch Present on the real SwapChain
+            g_sc_vt   = *reinterpret_cast<void***>(*ppSwap);
+            o_Present = reinterpret_cast<fn_Present>(g_sc_vt[8]);
+            vt_patch(g_sc_vt, 8, reinterpret_cast<void*>(h_Present));
+            g_present_hooked = true;
+        }
+
+        return hr;
+    }
+
+    // ── Hook IDXGIFactory::CreateSwapChain ────────────────────────────────
+    // 1. CreateDXGIFactory to get a real IDXGIFactory instance
+    // 2. Read vftable[10] = CreateSwapChain
+    // 3. Patch it with our hook
+    // CraftRise will call CreateSwapChain (or CreateSwapChainForHwnd) during
+    // window/renderer init — we intercept that call.
     inline bool hook_present()
     {
-        // Wait for window
-        HWND hwnd = nullptr;
-        for (int i = 0; i < 100 && !hwnd; i++) { hwnd = find_hwnd(); if (!hwnd) Sleep(100); }
-        if (!hwnd) hwnd = GetDesktopWindow();
+        IDXGIFactory* fac = nullptr;
+        if (FAILED(CreateDXGIFactory(__uuidof(IDXGIFactory),
+                                     reinterpret_cast<void**>(&fac))) || !fac)
+            return false;
 
-        // Null rasterizer — no GPU, no conflict
-        ID3D11Device*        null_dev  = nullptr;
-        ID3D11DeviceContext* null_ctx  = nullptr;
-        IDXGISwapChain*      null_swap = nullptr;
-        D3D_FEATURE_LEVEL    fl;
+        g_fac_vt          = *reinterpret_cast<void***>(fac);
+        o_CreateSwapChain = reinterpret_cast<fn_CreateSwapChain>(g_fac_vt[10]);
+        vt_patch(g_fac_vt, 10, reinterpret_cast<void*>(h_CreateSwapChain));
 
-        DXGI_SWAP_CHAIN_DESC sd{};
-        sd.BufferCount       = 1;
-        sd.BufferDesc.Width  = 2;
-        sd.BufferDesc.Height = 2;
-        sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-        sd.BufferUsage       = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-        sd.SampleDesc.Count  = 1;
-        sd.Windowed          = TRUE;
-        sd.OutputWindow      = hwnd;
-
-        // Try WARP (software) first, fall back to REFERENCE
-        HRESULT hr = D3D11CreateDeviceAndSwapChain(
-            nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0,
-            nullptr, 0, D3D11_SDK_VERSION,
-            &sd, &null_swap, &null_dev, &fl, &null_ctx);
-
-        if (FAILED(hr))
-            hr = D3D11CreateDeviceAndSwapChain(
-                nullptr, D3D_DRIVER_TYPE_REFERENCE, nullptr, 0,
-                nullptr, 0, D3D11_SDK_VERSION,
-                &sd, &null_swap, &null_dev, &fl, &null_ctx);
-
-        if (FAILED(hr) || !null_swap) return false;
-
-        // Steal vftable pointer — this is the shared COM vtable
-        g_vt = *reinterpret_cast<void***>(null_swap);
-
-        // Patch vt[8] = Present
-        DWORD old;
-        VirtualProtect(&g_vt[8], sizeof(void*), PAGE_EXECUTE_READWRITE, &old);
-        o_Present = reinterpret_cast<fn_Present>(g_vt[8]);
-        g_vt[8]   = reinterpret_cast<void*>(h_Present);
-        VirtualProtect(&g_vt[8], sizeof(void*), old, &old);
-
-        // Release null device immediately — no GPU resources held
-        null_swap->Release();
-        null_dev->Release();
-        null_ctx->Release();
-
-        g_hooked = true;
+        fac->Release(); // release our ref — vftable persists in dxgi.dll
         return true;
     }
 
     inline void unhook_present()
     {
-        if (!g_vt || !o_Present) return;
-        DWORD op;
-        VirtualProtect(&g_vt[8], sizeof(void*), PAGE_EXECUTE_READWRITE, &op);
-        g_vt[8] = reinterpret_cast<void*>(o_Present);
-        VirtualProtect(&g_vt[8], sizeof(void*), op, &op);
-        g_hooked = false;
+        if (g_sc_vt && o_Present)
+            vt_patch(g_sc_vt, 8, reinterpret_cast<void*>(o_Present));
+        if (g_fac_vt && o_CreateSwapChain)
+            vt_patch(g_fac_vt, 10, reinterpret_cast<void*>(o_CreateSwapChain));
     }
 
     // ── HUD ───────────────────────────────────────────────────────────────
@@ -277,11 +250,11 @@ namespace waze::dx
                 ImGui::Checkbox("PlayerESP", &e.enabled);
                 if (e.enabled) {
                     const char* bs[] = { "2D Box","3D Box","Skeleton","Corner" };
-                    ImGui::Combo("Box Style",        &e.box_style, bs, 4);
-                    ImGui::SliderFloat("Max Dist",   &e.max_dist, 10.f, 100.f);
-                    ImGui::Checkbox("Show Health",   &e.show_health);
-                    ImGui::Checkbox("Show Dist",     &e.show_dist);
-                    ImGui::SliderFloat("Alpha",      &e.alpha, 0.3f, 1.0f);
+                    ImGui::Combo("Box Style",      &e.box_style, bs, 4);
+                    ImGui::SliderFloat("Max Dist", &e.max_dist, 10.f, 100.f);
+                    ImGui::Checkbox("Show Health", &e.show_health);
+                    ImGui::Checkbox("Show Dist",   &e.show_dist);
+                    ImGui::SliderFloat("Alpha",    &e.alpha, 0.3f, 1.0f);
                     ImGui::Separator();
                 }
                 auto& nt = cfg::nametags;
