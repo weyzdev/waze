@@ -1,16 +1,21 @@
 // lang: C++20, file: anti_debug.hpp, target: Windows 11 x64, MSVC
 // desc: Anti-debug and anti-VM checks — silent fail, no crash
+//
+// NOTE: Do NOT include ntstatus.h here — windows.h (pulled in by config.hpp)
+// is already compiled by the time this header is processed, so WIN32_NO_STATUS
+// cannot prevent the 64+ C4005 STATUS_* macro redefinitions.
+// NTSTATUS and NT_SUCCESS come from winternl.h which is safe to include after
+// windows.h without redefinition conflicts.
 
 #pragma once
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#define WIN32_NO_STATUS
 #include <windows.h>
-#undef WIN32_NO_STATUS
-#include <ntstatus.h>
 #include <intrin.h>
 #include <winternl.h>
+
+// NT_SUCCESS may not be defined if winternl.h is minimal — define it ourselves
+#ifndef NT_SUCCESS
+#define NT_SUCCESS(Status) (((NTSTATUS)(Status)) >= 0)
+#endif
 
 // Full PEB definition — winternl.h only exposes a partial one
 typedef struct _PEB_FULL {

@@ -6,7 +6,10 @@
 // NOTE: std::thread is NOT used in DllMain — loader lock makes it unsafe
 //       under manual-map injection. CreateThread is used instead.
 
-// config.hpp must come first — it defines NOMINMAX before windows.h
+// config.hpp must come first — it defines NOMINMAX before windows.h.
+// WIN32_NO_STATUS must NOT be defined here: anti_debug.hpp no longer
+// includes ntstatus.h (which caused 64 C4005 redefinitions and broke
+// the waze::cfg namespace parse). See anti_debug.hpp for details.
 #include "../include/config.hpp"
 #include "../include/jvm_bridge.hpp"
 #include "../include/anti_debug.hpp"

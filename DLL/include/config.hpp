@@ -2,13 +2,15 @@
 // desc: Global feature toggles, sliders, RNG state shared across modules
 
 #pragma once
-#define NOMINMAX  // prevent windows.h from defining min/max macros
+#ifndef NOMINMAX
+#  define NOMINMAX  // prevent windows.h from defining min/max macros
+#endif
 #include <windows.h>
 #include <atomic>
 #include <random>
 #include <mutex>
 
-namespace waze::cfg
+namespace cfg
 {
     // ── Global ────────────────────────────────────────────────────────────
     inline std::atomic<bool> g_panic      { false };

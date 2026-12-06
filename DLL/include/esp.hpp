@@ -10,11 +10,16 @@
 #include "config.hpp"
 #include "jvm_bridge.hpp"
 #include <d3d11.h>
-#include <DirectXMath.h>
+#if defined(__MINGW32__) || defined(__MINGW64__)
+#  include <directxmath.h>
+#else
+#  include <DirectXMath.h>
+#endif
 #include <imgui.h>
 #include <imgui_impl_dx11.h>
 #include <imgui_impl_win32.h>
 #include <vector>
+#include <algorithm>
 #include <cmath>
 #include <string>
 
@@ -48,8 +53,9 @@ namespace waze::esp
     {
         using namespace DirectX;
 
-        float yaw_r   = cam_yaw   * (XM_PI / 180.f);
-        float pitch_r = cam_pitch * (XM_PI / 180.f);
+        constexpr float kPi = 3.14159265358979323846f;
+        float yaw_r   = cam_yaw   * (kPi / 180.f);
+        float pitch_r = cam_pitch * (kPi / 180.f);
 
         // Forward vector
         float fx = -std::sin(yaw_r) * std::cos(pitch_r);
@@ -70,7 +76,7 @@ namespace waze::esp
         // simplified up: dot with world-up cross forward
         // For accuracy replace with full view matrix — this is sufficient for boxes
 
-        float fov_rad = fov_deg * (XM_PI / 180.f);
+        float fov_rad = fov_deg * (kPi / 180.f);
         float scale   = (g_vp.w / 2.f) / std::tan(fov_rad / 2.f);
 
         out.x = g_vp.w / 2.f + dot_r * scale / dot_f;
