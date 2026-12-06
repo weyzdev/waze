@@ -51,6 +51,15 @@ namespace WazeLoader
             PrintBanner();
             Thread.Sleep(400);
 
+            // Always pause on exit so the user can read any error message.
+            // The process holds the console window open until Enter is pressed.
+            AppDomain.CurrentDomain.ProcessExit += (s, e) => {
+                Console.ForegroundColor = ConsoleColor.DarkGray;
+                Console.WriteLine("\npress ENTER to exit...");
+                Console.ResetColor();
+                Console.ReadLine();
+            };
+
             if (!IsAdmin())
                 INF("running without admin — injection may fail on protected targets");
 
