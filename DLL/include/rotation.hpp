@@ -29,10 +29,10 @@ namespace waze::rot
         float dx = to.x - from.x;
         float dy = to.y - from.y;   // vertical
         float dz = to.z - from.z;
-        float horiz = std::sqrtf(dx * dx + dz * dz);
+        float horiz = std::sqrt(dx * dx + dz * dz);
         return clamp({
-            std::atan2f(-dx, dz) * DEG,
-            std::atan2f(-dy, horiz) * DEG
+            std::atan2(-dx, dz) * DEG,
+            std::atan2(-dy, horiz) * DEG
         });
     }
 
@@ -89,7 +89,7 @@ namespace waze::rot
             float dy = delta_yaw(visual.yaw,   target_.yaw);
             float dp = target_.pitch - visual.pitch;
 
-            if (std::fabsf(dy) <= speed_dpt && std::fabsf(dp) <= speed_dpt)
+            if (std::fabs(dy) <= speed_dpt && std::fabs(dp) <= speed_dpt)
             {
                 visual = target_;
                 active = false;

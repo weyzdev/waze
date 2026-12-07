@@ -118,7 +118,7 @@ namespace waze::features
                 float dx = e.pos.x - from.x;
                 float dy = e.pos.y - from.y;
                 float dz = e.pos.z - from.z;
-                e.dist   = std::sqrtf(dx*dx + dy*dy + dz*dz);
+                e.dist   = std::sqrt(dx*dx + dy*dy + dz*dz);
 
                 if (e.dist < 0.5f) continue;  // skip self
                 if (e.dist > range) continue;

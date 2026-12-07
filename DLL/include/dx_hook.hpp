@@ -60,6 +60,10 @@ namespace waze::dx
     // ── Hooked Present ────────────────────────────────────────────────────
     inline HRESULT WINAPI h_Present(IDXGISwapChain* swap, UINT sync, UINT flags)
     {
+        // Guard: o_Present must be valid before we can trampoline.
+        // This should never be nullptr if our hook fired correctly,
+        // but crash-guard it anyway — a null trampoline kills the process.
+        if (!o_Present) return S_OK;
         if (!esp::g_imgui_ok)
         {
             ID3D11Device* dev = nullptr;

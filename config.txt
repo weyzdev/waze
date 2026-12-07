@@ -1,1 +1,1 @@
-LOADERVERSION:1.0.0;SHOWANNOUNCEMENT:0;DLLURL:https://raw.githubusercontent.com/weyzdev/waze/main/dist/waze.dll;HASH:4d6be521297f1326fe1688908faad0d5e06ee8ce
+LOADERVERSION:1.0.0;SHOWANNOUNCEMENT:0;DLLURL:https://raw.githubusercontent.com/weyzdev/waze/main/dist/waze.dll;HASH:45f3016d05ff2719b1a43a40f1395463537b4033
